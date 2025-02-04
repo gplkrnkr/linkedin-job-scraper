@@ -5,6 +5,22 @@ from linkedin_jobs_scraper.events import Events, EventData, EventMetrics
 from linkedin_jobs_scraper.query import Query, QueryOptions, QueryFilters
 from linkedin_jobs_scraper.filters import RelevanceFilters, TimeFilters, TypeFilters, ExperienceLevelFilters, \
     OnSiteOrRemoteFilters
+from datetime import datetime
+import textwrap
+import nltk
+from sumy.parsers.plaintext import PlaintextParser
+from sumy.nlp.tokenizers import Tokenizer
+from sumy.summarizers.text_rank import TextRankSummarizer
+
+nltk.download("punkt")
+nltk.download("punkt_tab")
+
+def summarize_text(text, sentences_count=5):
+    """Summarizes job description using TextRank."""
+    parser = PlaintextParser.from_string(text, Tokenizer("english"))
+    summarizer = TextRankSummarizer()
+    summary = summarizer(parser.document, sentences_count)
+    return " ".join(str(sentence) for sentence in summary)
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -43,19 +59,25 @@ def format_for_markdown(data):
 
 # Format job details into WhatsApp-friendly post
 def format_for_whatsapp(data):
+    # Convert date to MM/DD/YYYY format
+    formatted_date = datetime.strptime(data.date, "%Y-%m-%d").strftime("%m/%d/%Y") if data.date else "Recently"
+
+    # Format job description into readable paragraphs
+    formatted_description = "\n".join(textwrap.wrap(data.description, width=80)) if data.description else "Not specified"
+
     return f"""
 📢 *New Job Opportunity!*
 
 🚀 *Role:* {data.title}
 
-
 🏢 *Company:* {data.company}
 
-📍 *Location:* {data.location or 'Not specified'}
+📍 *Location:* {data.place or 'Not specified'}
 
-📅 *Posted:* {data.date_text or 'Recently'}
+📅 *Posted:* {summarize_text(formatted_date)}
 
-💼 *Experience Level:* {', '.join(data.insights) if data.insights else 'Not specified'}
+💼 *Job Description:* 
+{formatted_description}
 
 🔗 *Apply Here:* {shorten_url(data.link)}
 
