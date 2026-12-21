@@ -43,11 +43,15 @@ PERIOD_HOURS = {'24h': 24, 'week': 168, 'month': 744}
 LOGIN_URL = 'https://www.linkedin.com/login'
 SIGNED_OUT = ('/login', '/authwall', '/uas/', '/signup', '/checkpoint')
 
-# Results scroll inside the page's main panel, not the window
+# Results scroll inside the page's main panel, not the window. LinkedIn either loads
+# more posts by itself or shows a "Load more" button. Returns whether it was clicked.
 SCROLL_DOWN = """
 const panel = document.querySelector('main#workspace');
 const target = panel && panel.scrollHeight > panel.clientHeight ? panel : document.scrollingElement;
 target.scrollTo(0, target.scrollHeight);
+const more = [...document.querySelectorAll('main button')].find(b => b.innerText.trim() === 'Load more' && !b.disabled);
+if (more) more.click();
+return Boolean(more);
 """
 
 
@@ -159,8 +163,11 @@ def load_results(driver, url, scrolls, number=None):
             break
         if NO_RESULTS in driver.page_source or time.monotonic() > deadline:
             return driver.page_source
+    count = unchanged = 0
     for _ in range(scrolls):
-        if number and len(driver.find_elements('css selector', POST)) >= number:
+        previous, count = count, len(driver.find_elements('css selector', POST_TEXT))
+        unchanged = unchanged + 1 if count == previous else 0
+        if (number and count >= number) or unchanged == 3:  # enough posts, or no more to load
             break
         driver.execute_script(SCROLL_DOWN)
         time.sleep(random.uniform(2, 4))  # stay gentle on LinkedIn
@@ -204,7 +211,7 @@ def main():
     parser.add_argument('--only', help=f'use only the rows of {SEARCH_FILE} with this keyword or location')
     parser.add_argument('--period', choices=['24h', 'week', 'month'], default='24h',
                         help='how recent posts must be (default 24h)')
-    parser.add_argument('--scrolls', type=int, default=5, help='most times to scroll each search (default 5)')
+    parser.add_argument('--scrolls', type=int, default=25, help='most times to scroll each search (default 25)')
     parser.add_argument('--profile', default=PROFILE, help='Chrome profile that is signed in to LinkedIn')
     parser.add_argument('--headless', action='store_true', help='hide the browser window')
     parser.add_argument('--from-html', type=Path, help='read a saved results page instead of opening LinkedIn')

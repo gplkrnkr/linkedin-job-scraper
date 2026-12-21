@@ -63,7 +63,7 @@ LinkedIn's results don't include a link to each post, so each one links to the a
 | Option | What it does |
 | --- | --- |
 | `--period 24h`, `week` or `month` | How recent posts must be. Default: `24h`. |
-| `--scrolls 5` | The most times to scroll each search. Raise it if searches stop before reaching their `number`. |
+| `--scrolls 25` | The most times to scroll each search. Each scroll loads about 3 posts, so raise it if searches stop before reaching their `number`. |
 | `--headless` | Hides the browser window. |
 | `--from-html FILE` | Reads a saved results page instead of opening LinkedIn. |
 
