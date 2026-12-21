@@ -30,15 +30,16 @@ JSON_FILE = Path('linkedin_job_posts.json')
 HTML_FILE = Path('linkedin_job_posts.html')
 PAGE_FILE = Path('linkedin_search_page.html')
 
-POST = '[data-urn*="urn:li:activity:"], [data-id*="urn:li:activity:"], [role="listitem"]'
-POST_TEXT = '[data-testid*="expandable-text"], [class*="update-components-text"], [class*="commentary"]'
+POST = '[role="listitem"]'
+POST_TEXT = '[data-testid="expandable-text-box"]'
 AUTHOR_LINK = re.compile(r'/(?:in|company|school|showcase)/')
 SIGNED_OUT = ('/login', '/authwall', '/uas/', '/signup', '/checkpoint')
 
-EXPAND_POSTS = """
-document.querySelectorAll('button').forEach(b => {
-  if (/^(…|\\.\\.\\.)?\\s*(see )?more$/i.test(b.innerText.trim())) b.click();
-});
+# Results scroll inside the page's main panel, not the window
+SCROLL_DOWN = """
+const panel = document.querySelector('main#workspace');
+const target = panel && panel.scrollHeight > panel.clientHeight ? panel : document.scrollingElement;
+target.scrollTo(0, target.scrollHeight);
 """
 
 
@@ -77,18 +78,20 @@ def extract_posts(page_html):
         body = box.select_one(POST_TEXT)
         if not body:
             continue
+        for button in body.find_all('button'):
+            button.decompose()  # "... more"; the full text is already in the page
         # "Jane reposted this" comes before the real author, so use the last profile link above the text
         links = [a for a in body.find_all_previous('a', href=AUTHOR_LINK) if any(parent is box for parent in a.parents)]
         author_url = urljoin('https://www.linkedin.com', links[0]['href']).split('?')[0] if links else ''
         names = [s for a in reversed(links) for s in a.stripped_strings
                  if urljoin('https://www.linkedin.com', a['href']).split('?')[0] == author_url]
         text = body.get_text('\n' if body.find('p') else '').strip()
-        urn = re.search(r'urn:li:activity:\d+', str(box))
         posts.append({
-            'id': urn.group() if urn else hashlib.sha1((author_url + text).encode()).hexdigest(),
+            'id': hashlib.sha1((author_url + text).encode()).hexdigest(),
             'author': names[0] if names else '',
             'author_url': author_url,
-            'link': f'https://www.linkedin.com/feed/update/{urn.group()}/' if urn else author_url,
+            # Results do not include a link to the post itself, so point to the author's posts
+            'link': author_url.rstrip('/') + '/recent-activity/all/' if '/in/' in author_url else author_url,
             'text': text,
         })
     return posts
@@ -118,6 +121,8 @@ def sign_in(profile, timeout=600):
                 return
             time.sleep(1)
         sys.exit('Sign-in was not completed in time.')
+    except WebDriverException:
+        sys.exit('The browser window closed before sign-in finished. Run --login again and leave the window open.')
     finally:
         driver.quit()
 
@@ -135,10 +140,8 @@ def load_results(driver, url, scrolls, number=None):
     for _ in range(scrolls):
         if number and len(driver.find_elements('css selector', POST)) >= number:
             break
-        driver.execute_script('window.scrollTo(0, document.body.scrollHeight);')
+        driver.execute_script(SCROLL_DOWN)
         time.sleep(random.uniform(2, 4))  # stay gentle on LinkedIn
-    driver.execute_script(EXPAND_POSTS)
-    time.sleep(1)
     return driver.page_source
 
 
@@ -152,7 +155,7 @@ def contact_line(post):
 def write_html(posts, path=HTML_FILE):
     cards = []
     for i, p in enumerate(posts):
-        message = f"{p['text']}\n\n*Posted by:* {p['author']}\n*Contact:* {contact_line(p)}\n*Post:* {p['link']}"
+        message = f"{p['text']}\n\n*Posted by:* {p['author']}\n*Contact:* {contact_line(p)}\n*Their posts:* {p['link']}"
         badge = '<span class="badge">Mentions a referral or their own team</span>' if p['mentions_referral'] else ''
         cards.append(f'<div class="card"><button onclick="copyPost({i}, this)">Copy</button>{badge}'
                      f'<pre id="post-{i}">{html.escape(message)}</pre></div>')

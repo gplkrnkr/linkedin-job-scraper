@@ -17,7 +17,7 @@ ID_LABEL = re.compile(r'\b(?:id|ref|req|requisition|reference|code)\b[\s.:#no-]*
 
 DM = re.compile(r"""
     \b(?:dm|pm|inbox|ping|message|msg)\s+(?:me|us)\b
-  | \b(?:dm|pm|inbox)\s+(?:for|your|if|to|with)\b
+  | \b(?:dm|pm|inbox)\s+(?:for|your|their|his|her|if|to|with|https?://)
   | \bdms?\s+(?:are\s+|is\s+)?(?:always\s+)?open\b
   | \b(?:via|through|by|in|on|over|to|a|or)\s+(?:my\s+|the\s+)?(?:dms?|inbox|direct\s+message|linkedin\s+message)\b
   | \b(?:send|drop|shoot)\s+(?:me|us)\s+an?\s+(?:quick\s+)?(?:dm|message|msg|note|text)\b
@@ -48,6 +48,8 @@ SEEKER = re.compile(r"""
   | \b(?:attached|here\s+is|sharing)\s+my\s+(?:resume|cv)\b
 """, re.I | re.X)
 OPEN_TO_WORK = re.compile(r'#?\bopen\s?to\s?work\b', re.I)
+# Hiring stated in the text, not only in a hashtag or as "hiring manager"
+OFFERS_JOB = re.compile(r'(?<!#)\bhiring\b(?!\s+(?:manager|team|process))', re.I)
 
 REFERRAL = re.compile(r"""
     \brefer(?:ral|rals|ring|red)?\b
@@ -96,7 +98,7 @@ def check_post(text, author_url):
     text = clean(text)
     if '/in/' not in (author_url or ''):
         return None, 'not posted by an individual'
-    if SEEKER.search(text) or (OPEN_TO_WORK.search(text) and not re.search(r'\bhiring\b', text, re.I)):
+    if SEEKER.search(text) or (OPEN_TO_WORK.search(text) and not OFFERS_JOB.search(text)):
         return None, 'author is looking for a job'
     if not HIRING.search(text):
         return None, 'not a hiring post'
