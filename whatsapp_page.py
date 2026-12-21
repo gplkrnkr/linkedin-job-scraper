@@ -144,13 +144,15 @@ def title_case(title):
 
 
 def find_title(text):
-    lines = [re.sub(r'^[^\w.(]+', '', line).strip() for line in text.replace('*', '').split('\n')]
+    lines = [line for line in text.replace('*', '').split('\n') if line.count('#') < 2]  # skip lines of hashtags
+    lines = [re.sub(r'^[^\w.(]+', '', line).strip() for line in lines]
     lines = [line for line in lines if re.search(r'[^\W\d_]', line)]
 
     def usable(value):
         value = re.sub(r'\s+for\s+(?:an?|our|the)\s.*', '', value.split('|')[0])
         value = tidy(re.sub(r"^\d+[.)]\s+|[?!.,]*\s*(?:we'?re|we are) hiring.*", '', value, flags=re.I)).rstrip('!.')
-        return value if 2 < len(value) <= 80 and not value.endswith('…') and not NOT_A_TITLE.search(value) else ''
+        return value if 2 < len(value) <= 80 and not value.endswith('…') and not NOT_A_TITLE.search(value) \
+            and not OPENINGS_LABEL.match(value) else ''
 
     for line in lines:
         m = TITLE_LABEL.match(line)
