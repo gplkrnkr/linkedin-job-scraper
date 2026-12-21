@@ -8,21 +8,24 @@
 import argparse
 import csv
 import hashlib
-import html
 import json
 import random
 import re
+import subprocess
 import sys
 import time
 from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode, urljoin
 
 from bs4 import BeautifulSoup
 from selenium import webdriver
 from selenium.common.exceptions import WebDriverException
+from selenium.webdriver.common.driver_finder import DriverFinder
 
-from post_filter import check_post
+from post_filter import check_post, check_remote
+from whatsapp_page import describe, write_page
 
 PROFILE = Path.home() / '.linkedin-jobs-scraper'
 SEARCH_FILE = Path('job_parameters.csv')
@@ -30,20 +33,30 @@ JSON_FILE = Path('linkedin_job_posts.json')
 HTML_FILE = Path('linkedin_job_posts.html')
 PAGE_FILE = Path('linkedin_search_page.html')
 
-POST = '[data-urn*="urn:li:activity:"], [data-id*="urn:li:activity:"], [role="listitem"]'
-POST_TEXT = '[data-testid*="expandable-text"], [class*="update-components-text"], [class*="commentary"]'
+POST = '[role="listitem"]'
+POST_TEXT = '[data-testid="expandable-text-box"]'
 AUTHOR_LINK = re.compile(r'/(?:in|company|school|showcase)/')
+NO_RESULTS = 'No results found'
+AGE = re.compile(r'^(\d+)(mo|yr|[mhdw])\b')
+HOURS = {'m': 1 / 60, 'h': 1, 'd': 24, 'w': 168, 'mo': 720, 'yr': 8760}
+PERIOD_HOURS = {'24h': 24, 'week': 168, 'month': 744}
+LOGIN_URL = 'https://www.linkedin.com/login'
 SIGNED_OUT = ('/login', '/authwall', '/uas/', '/signup', '/checkpoint')
 
-EXPAND_POSTS = """
-document.querySelectorAll('button').forEach(b => {
-  if (/^(…|\\.\\.\\.)?\\s*(see )?more$/i.test(b.innerText.trim())) b.click();
-});
+# Results scroll inside the page's main panel, not the window. LinkedIn either loads
+# more posts by itself or shows a "Load more" button. Returns whether it was clicked.
+SCROLL_DOWN = """
+const panel = document.querySelector('main#workspace');
+const target = panel && panel.scrollHeight > panel.clientHeight ? panel : document.scrollingElement;
+target.scrollTo(0, target.scrollHeight);
+const more = [...document.querySelectorAll('main button')].find(b => b.innerText.trim() === 'Load more' && !b.disabled);
+if (more) more.click();
+return Boolean(more);
 """
 
 
 def read_searches(only=None, path=SEARCH_FILE):
-    """Turn each row of the CSV into a (search, number of posts) pair."""
+    """Turn each row of the CSV into a (search, number of posts, location) group."""
     if not path.exists():
         sys.exit(f'{path} was not found. Run this from the project folder, or give a search in quotes.')
     searches = []
@@ -54,7 +67,7 @@ def read_searches(only=None, path=SEARCH_FILE):
             if not keywords or not number.isdigit() or int(number) == 0:
                 print(f'Skipping line {line} of {path}: it needs keywords and a number above 0')
             elif not only or only.lower() in (keywords.lower(), location.lower()):
-                searches.append((f'hiring {keywords} {location}'.strip(), int(number)))
+                searches.append((f'hiring {keywords} {location}'.strip(), int(number), location))
     return searches
 
 
@@ -64,7 +77,7 @@ def search_url(query, period):
 
 
 def extract_posts(page_html):
-    """Read every post on a search results page: author, text and link."""
+    """Read every post on a search results page: author, text, age and link."""
     soup = BeautifulSoup(page_html, 'html.parser')
     for br in soup.find_all('br'):
         br.replace_with('\n')
@@ -77,19 +90,24 @@ def extract_posts(page_html):
         body = box.select_one(POST_TEXT)
         if not body:
             continue
+        ages = [m for s in box.stripped_strings if (m := AGE.match(s)) and s not in body.stripped_strings]
+        for button in body.find_all('button'):
+            button.decompose()  # "... more"; the full text is already in the page
         # "Jane reposted this" comes before the real author, so use the last profile link above the text
         links = [a for a in body.find_all_previous('a', href=AUTHOR_LINK) if any(parent is box for parent in a.parents)]
         author_url = urljoin('https://www.linkedin.com', links[0]['href']).split('?')[0] if links else ''
         names = [s for a in reversed(links) for s in a.stripped_strings
                  if urljoin('https://www.linkedin.com', a['href']).split('?')[0] == author_url]
         text = body.get_text('\n' if body.find('p') else '').strip()
-        urn = re.search(r'urn:li:activity:\d+', str(box))
         posts.append({
-            'id': urn.group() if urn else hashlib.sha1((author_url + text).encode()).hexdigest(),
+            'id': hashlib.sha1((author_url + text).encode()).hexdigest(),
             'author': names[0] if names else '',
             'author_url': author_url,
-            'link': f'https://www.linkedin.com/feed/update/{urn.group()}/' if urn else author_url,
+            # Results do not include a link to the post itself, so point to the author's posts
+            'link': author_url.rstrip('/') + '/recent-activity/all/' if '/in/' in author_url else author_url,
             'text': text,
+            # LinkedIn shows ages like "5h" or "1d"
+            'age_hours': int(ages[0].group(1)) * HOURS[ages[0].group(2)] if ages else 0,
         })
     return posts
 
@@ -105,21 +123,28 @@ def open_browser(profile, headless):
     return driver
 
 
-def sign_in(profile, timeout=600):
-    """Open LinkedIn's sign-in page and wait for the user to finish signing in."""
-    driver = open_browser(profile, headless=False)
+def sign_in(profile):
+    """Let the user sign in with an ordinary Chrome window, then check that it worked."""
+    # Google refuses sign-in in a browser controlled by a script, so Selenium is not used for this window
+    chrome = DriverFinder(webdriver.ChromeService(), webdriver.ChromeOptions()).get_browser_path()
+    print('Sign in to LinkedIn in the Chrome window. When you see your feed, close the window (on a Mac, quit Chrome).')
+    subprocess.run([
+        chrome, f'--user-data-dir={Path(profile).expanduser()}',
+        '--password-store=basic', '--use-mock-keychain',  # Selenium's settings, so that it can read the sign-in later
+        '--no-first-run', '--no-default-browser-check', '--disable-background-mode', LOGIN_URL,
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        driver.get('https://www.linkedin.com/login')
-        print('Sign in to LinkedIn in the browser window. Waiting up to 10 minutes...')
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if driver.get_cookie('li_at') and not is_signed_out(driver):
-                print('Signed in. You can now run a search.')
-                return
-            time.sleep(1)
-        sys.exit('Sign-in was not completed in time.')
+        driver = open_browser(profile, headless=True)
+    except WebDriverException:
+        sys.exit('The sign-in could not be checked. Close every Chrome window opened by this script, then run --login again.')
+    try:
+        # Reads the saved cookies without opening LinkedIn
+        cookies = driver.execute_cdp_cmd('Storage.getCookies', {})['cookies']
     finally:
         driver.quit()
+    if not any(c['name'] == 'li_at' and c['domain'].endswith('linkedin.com') for c in cookies):
+        sys.exit('You are not signed in yet. Run --login again, and close the window only after you see your feed.')
+    print('Signed in. You can now run a search.')
 
 
 def is_signed_out(driver):
@@ -129,52 +154,32 @@ def is_signed_out(driver):
 def load_results(driver, url, scrolls, number=None):
     """Open a results page, scroll until it holds enough posts, and return its HTML."""
     driver.get(url)
-    time.sleep(5)
-    if is_signed_out(driver):
-        sys.exit('LinkedIn wants you to sign in or pass a check. Run this script with --login first.')
-    for _ in range(scrolls):
-        if number and len(driver.find_elements('css selector', POST)) >= number:
+    deadline = time.monotonic() + 20
+    while True:
+        time.sleep(1)
+        if is_signed_out(driver):
+            sys.exit('LinkedIn wants you to sign in or pass a check. Run this script with --login first.')
+        if driver.find_elements('css selector', POST_TEXT):
             break
-        driver.execute_script('window.scrollTo(0, document.body.scrollHeight);')
+        if NO_RESULTS in driver.page_source or time.monotonic() > deadline:
+            return driver.page_source
+    count = unchanged = 0
+    for _ in range(scrolls):
+        previous, count = count, len(driver.find_elements('css selector', POST_TEXT))
+        unchanged = unchanged + 1 if count == previous else 0
+        if (number and count >= number) or unchanged == 3:  # enough posts, or no more to load
+            break
+        driver.execute_script(SCROLL_DOWN)
         time.sleep(random.uniform(2, 4))  # stay gentle on LinkedIn
-    driver.execute_script(EXPAND_POSTS)
-    time.sleep(1)
     return driver.page_source
 
 
-def contact_line(post):
-    parts = post['emails'] + post['phones']
-    if post['message_on_linkedin']:
-        parts.append(f"Message on LinkedIn: {post['author_url']}")
-    return ' | '.join(parts)
-
-
-def write_html(posts, path=HTML_FILE):
-    cards = []
-    for i, p in enumerate(posts):
-        message = f"{p['text']}\n\n*Posted by:* {p['author']}\n*Contact:* {contact_line(p)}\n*Post:* {p['link']}"
-        badge = '<span class="badge">Mentions a referral or their own team</span>' if p['mentions_referral'] else ''
-        cards.append(f'<div class="card"><button onclick="copyPost({i}, this)">Copy</button>{badge}'
-                     f'<pre id="post-{i}">{html.escape(message)}</pre></div>')
-    path.write_text(f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><title>Hiring posts from individuals</title><style>
-body {{ font-family: Arial, sans-serif; padding: 20px; background: #f7f9fc; }}
-.card {{ background: white; border: 1px solid #ddd; padding: 16px; margin-bottom: 20px; border-radius: 8px; }}
-.badge {{ background: #e3f4e6; padding: 4px 8px; border-radius: 4px; font-size: 12px; }}
-button {{ float: right; }} pre {{ white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; }}
-</style><script>
-function copyPost(i, button) {{
-  navigator.clipboard.writeText(document.getElementById('post-' + i).innerText).then(() => button.innerText = 'Copied');
-}}
-</script></head><body><h1>Hiring posts from individuals ({len(posts)})</h1>
-{''.join(cards)}
-</body></html>""", encoding='utf-8')
-
-
-def save_matches(page, number, saved, seen, reasons):
+def save_matches(page, number, saved, seen, reasons, now, hours, location=''):
     """Add the wanted posts on one results page to the saved ones and write both files."""
     found = extract_posts(page)
-    if not found:
+    if not found and NO_RESULTS in page:
+        print('  LinkedIn has no posts for this search')
+    elif not found:
         PAGE_FILE.write_text(page, encoding='utf-8')
         print(f'  No posts could be read. The page was saved to {PAGE_FILE} so it can be checked.')
     before = len(saved)
@@ -182,14 +187,23 @@ def save_matches(page, number, saved, seen, reasons):
         if post['id'] in seen:
             continue
         seen.add(post['id'])
+        age = post.pop('age_hours')
+        if age > hours:
+            reasons['older than the chosen period'] += 1
+            continue
         details, reason = check_post(post['text'], post['author_url'])
+        if details and location.lower().startswith('remote'):
+            reason = check_remote(post['text'], describe(post)['location'])
+            details = None if reason else details
         if details:
-            saved[post['id']] = {**post, **details}
+            place = saved.get(post['id'], {}).get('search_location', location)
+            saved[post['id']] = {**post, **details, 'search_location': place,
+                                 'posted_at': (now - timedelta(hours=age)).isoformat(timespec='seconds')}
         else:
             reasons[reason] += 1
     posts = sorted(saved.values(), key=lambda p: not p['mentions_referral'])
     JSON_FILE.write_text(json.dumps(posts, indent=2, ensure_ascii=False), encoding='utf-8')
-    write_html(posts)
+    write_page(posts, HTML_FILE, now)
     print(f'  {len(found[:number])} posts read, {len(saved) - before} new matches')
 
 
@@ -198,8 +212,9 @@ def main():
     parser.add_argument('queries', nargs='*', help=f'searches in quotes, instead of the ones in {SEARCH_FILE}')
     parser.add_argument('--login', action='store_true', help='sign in to LinkedIn, needed once before searching')
     parser.add_argument('--only', help=f'use only the rows of {SEARCH_FILE} with this keyword or location')
-    parser.add_argument('--period', choices=['24h', 'week', 'month'], default='week')
-    parser.add_argument('--scrolls', type=int, default=5, help='most times to scroll each search (default 5)')
+    parser.add_argument('--period', choices=['24h', 'week', 'month'], default='24h',
+                        help='how recent posts must be (default 24h)')
+    parser.add_argument('--scrolls', type=int, default=25, help='most times to scroll each search (default 25)')
     parser.add_argument('--profile', default=PROFILE, help='Chrome profile that is signed in to LinkedIn')
     parser.add_argument('--headless', action='store_true', help='hide the browser window')
     parser.add_argument('--from-html', type=Path, help='read a saved results page instead of opening LinkedIn')
@@ -208,17 +223,20 @@ def main():
     if args.login:
         return sign_in(args.profile)
 
-    saved = {p['id']: p for p in json.loads(JSON_FILE.read_text(encoding='utf-8'))} if JSON_FILE.exists() else {}
+    now, hours = datetime.now(), PERIOD_HOURS[args.period]
+    saved = json.loads(JSON_FILE.read_text(encoding='utf-8')) if JSON_FILE.exists() else []
+    oldest = (now - timedelta(hours=hours)).isoformat(timespec='seconds')
+    saved = {p['id']: p for p in saved if p.get('posted_at', '') >= oldest}  # drop posts that are now too old
     seen, reasons = set(), Counter()
     if args.from_html:
-        save_matches(args.from_html.read_text(encoding='utf-8'), None, saved, seen, reasons)
+        save_matches(args.from_html.read_text(encoding='utf-8'), None, saved, seen, reasons, now, hours)
     else:
-        searches = [(query, None) for query in args.queries] or read_searches(args.only)
+        searches = [(query, None, '') for query in args.queries] or read_searches(args.only)
         if not searches:
             sys.exit(f'No searches to run. Check {SEARCH_FILE} and --only.')
         driver = open_browser(args.profile, args.headless)
         try:
-            for i, (query, number) in enumerate(searches, 1):
+            for i, (query, number, location) in enumerate(searches, 1):
                 if i > 1:
                     time.sleep(random.uniform(4, 8))
                 print(f'[{i}/{len(searches)}] {query}')
@@ -227,7 +245,7 @@ def main():
                 except WebDriverException as e:
                     print(f'  Skipped, the page did not load: {e.msg}')
                     continue
-                save_matches(page, number, saved, seen, reasons)
+                save_matches(page, number, saved, seen, reasons, now, hours, location)
         finally:
             driver.quit()
 
