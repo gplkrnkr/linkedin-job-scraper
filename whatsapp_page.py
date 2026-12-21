@@ -6,7 +6,7 @@ from pathlib import Path
 
 from post_filter import clean
 
-GROUP_SIZE = 8
+GROUP_SIZE = 5
 SAFETY_NOTE = ('_Shared from LinkedIn posts. Check the details before applying. Never pay for a job or share your '
                'date of birth, ID or bank details to apply._')
 
@@ -38,17 +38,33 @@ WANTED = re.compile(
     r"(?=\s+(?:to|who|with|for|at|in|on|roles?|positions?|based|on)\b|[,!(:\n]|\.\s|\.?$)", re.M)
 NOT_A_TITLE = re.compile(
     r"^(?:are|we|we're|join|multiple|exciting|exceptional|looking|do|dear|hi|hello|here|our|know|alert|if|is|be|apply|location|"
-    r"individual contributor|based on|as per|career|opportunit|to|you|your)\b|\bopportunit|\bopenings?\W*$", re.I)
+    r"individual contributor|based on|as per|career|opportunit|to|you|your|in|india|remote|latest)\b|\bopportunit|\bopenings?\W*$", re.I)
 COMPANY = re.compile(
     r"^[^\w\n]*([A-Z][\w&.,'® -]{2,50}?)\s+is\s+(?:currently\s+|now\s+)?(?:looking|hiring|expanding|seeking|inviting|growing)\b", re.M)
-NOT_A_COMPANY = re.compile(r'^(?:our|my|the|this|it|he|she|who|what|there|one|an?)\b', re.I)
+NOT_A_COMPANY = re.compile(r"^(?:let's|our|my|the|this|it|he|she|who|what|there|one|an?)\b", re.I)
 YEARS = re.compile(r'\b\d{1,2}\s*(?:\+|(?:[–-]|to)\s*\d{1,2}\s*\+?)?\s*(?:years?|yrs?)\b(?=[^\n]{0,40}\bexperience)', re.I)
+DUTIES = re.compile(
+    r"^(?:(?:key|main|core|primary|your|job|the)\s+)*(?:(?:roles?\s*(?:&|and)\s*)?responsibilit(?:y|ies)|duties|job\s+description|"
+    r"what\s+(?:you'?ll|you\s+will)\s+(?:do|be\s+doing|work\s+on|own)|about\s+the\s+(?:role|work))\b", re.I)
+NEEDS = re.compile(
+    r"^(?:(?:key|main|mandatory|required|primary|core|must[- ]have|technical|basic|minimum|candidate|the)\s+)*"
+    r"(?:skills?|requirements?|expertise|qualifications?\s*(?:&|and)\s*\w+)(?:\s+(?:required|needed|set|&\s*\w+|and\s+\w+))?\s*(?:[:|–-]|$)"
+    r"|^(?:must[- ]haves?|what\s+(?:we'?re|we\s+are)\s+looking\s+for|what\s+you(?:'ll)?\s+(?:need|bring)|who\s+(?:can\s+apply|we'?re\s+looking\s+for)|"
+    r"(?:the\s+)?ideal\s+candidate|you\s+(?:have|bring)|eligibility(?:\s+criteria)?)\b", re.I)
+# Lines that end a list of duties or requirements
+LIST_END = re.compile(
+    r"^(?:interested|apply|how\s+to|send|share|email|e-mail|contact|call|whatsapp|dm\b|location|experience|salary|ctc|stipend|benefits|"
+    r"what\s+we\s+offer|why\s+|perks|preferred|good\s+to\s+have|nice\s+to\s+have|bonus|note|important|about\s+(?:us|the\s+company)|"
+    r"work(?:ing)?\s+(?:mode|hours|details)|employment|job\s+type|shift|duration|openings?|join|if\s+you|tag|know\s+someone|deadline|"
+    r"looking\s+forward|notice\s+period|joining|subject)\b|https?:|lnkd\.in|@\w|\S@\S|#\w|\+?\d[\d -]{8,}", re.I)
+INTRODUCTION = re.compile(r"\b(?:(?:is|are|we're)\s+(?:currently\s+)?(?:looking|seeking|hiring)|are\s+you|this\s+role\s+is|join\s+our|opportunity\s+to\s+join|rounds?|screening)\b", re.I)
+BULLET = re.compile(r'^\s*(?:[•▪●◦‣→➤➡▶✅✔☑🔹🔸👉*–-]|\d+[.)])\uFE0F?\s*(?=\S)')
 PICTURE = re.compile('[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]')
 
 
 def tidy(value, limit=80):
     """Remove emoji and WhatsApp formatting characters, and shorten long values."""
-    value = PICTURE.split(re.sub(r'[*_~`]', '', value).strip(' \t|:–-'), maxsplit=1)[0]
+    value = PICTURE.split(re.sub(r'[*_~`#]', '', value).strip(' \t|:–-'), maxsplit=1)[0]
     value = re.sub(r'\s+', ' ', value).strip(' |:;,–-')
     return value if len(value) <= limit else value[:limit].rsplit(' ', 1)[0] + '…'
 
@@ -57,7 +73,60 @@ def field(text, labels):
     """Read a "Label: value" line."""
     m = re.search(rf'\b(?:{labels})[ \t*]*[:|–-][ \t*]*([^\n]+)', text, re.I)
     value = tidy(m.group(1)).rstrip('.') if m else ''
-    return '' if re.match(r'(?:as per|based on|not specified)', value, re.I) else value
+    return '' if re.match(r'(?:as per|based on|not specified|hiring|requirements?\b)', value, re.I) else value
+
+
+def shorten(point, limit=130):
+    """Shorten a point at a comma where possible, so that it still reads well."""
+    point = tidy(point, 1000).rstrip('.')
+    if len(point) <= limit:
+        return point
+    head = point[:limit]
+    cut = max(head.rfind(mark) for mark in (', ', '; ', '. ', ' ('))
+    return head[:cut] if cut > 50 else head.rsplit(' ', 1)[0] + '…'
+
+
+def read_summary(text, title):
+    """For posts without headings: the first few points, or the sentence that describes the job."""
+    points = []
+    for line in text.split('\n'):
+        point = BULLET.sub('', line)
+        if point == line or LIST_END.search(point.strip()) or INTRODUCTION.search(point) or re.match(r'[^:]{2,25}:', point):
+            continue
+        point = shorten(point)
+        if len(point) > 12 and title.lower() not in point.lower():
+            points.append(point)
+    if len(points) > 1:
+        return points[:4]
+    for sentence in re.split(r'(?<=[.!?])\s+|\n', text):
+        if INTRODUCTION.search(sentence) and 50 < len(sentence) < 260 and not re.search(r'\S@\S|https?:|\?$', sentence):
+            return [shorten(sentence, 200)]
+    return []
+
+
+def read_list(text, heading, most):
+    """Read the first few points under a heading such as "Key Responsibilities"."""
+    lines = [re.sub(r'^[^\w.+₹(]+', '', line.replace('*', '')).strip() for line in text.split('\n')]
+    for i, line in enumerate(lines):
+        m = heading.match(line)
+        if not m or len(line.split(':')[0]) > 60:
+            continue
+        points = []
+        inline = line[m.end():].partition(':')[2] if ':' in line[m.end():] else line[m.end():] if line[m.end() - 1] in ':|–-' else ''
+        for point in [inline] + lines[i + 1:]:
+            if not re.search(r'\w', point):
+                continue
+            if LIST_END.search(point) or DUTIES.match(point) or NEEDS.match(point) or point.endswith(':'):
+                break
+            point = shorten(point)
+            if len(point) > 2 and not INTRODUCTION.search(point):
+                points.append(point)
+        if points and sum(map(len, points)) / len(points) < 28:  # short items, such as skill names
+            joined = tidy(', '.join(points[:8]), 160)
+            return [joined] if len(joined) > 5 else []
+        if points:
+            return points[:most]
+    return []
 
 
 def title_case(title):
@@ -124,12 +193,25 @@ def describe(post):
         m = YEARS.search(text)
         experience = tidy(m.group()) if m else ''
     salary = field(text, r'(?:salary|ctc|stipend|remuneration)(?:\s+(?:package|range))?')
+    work = [field(text, r'(?:employment|job|engagement)\s+type|employment|engagement'), field(text, r'work(?:ing)?\s+mode|work\s+type'),
+            field(text, r'(?:contract\s+)?duration')]
+    hours = field(text, r'(?:shift|work(?:ing)?|job)\s+(?:timings?|hours?|time)|timings?|shift')
+    subject = field(text, r'(?:e-?mail\s+)?subject(?:\s+line)?')
+    title, duties, needs = find_title(text), read_list(text, DUTIES, 3), read_list(text, NEEDS, 4)
     return {
-        'title': find_title(text),
+        'title': title,
         'company': company,
         'location': location,
         'experience': experience.split('|')[0].strip(),
         'salary': salary if re.search(r'\d', salary) else '',
+        'work': ', '.join(dict.fromkeys(w for w in work if w)),
+        'hours': hours,
+        'qualification': field(text, r'(?:educational?\s+)?qualifications?|education|degree'),
+        'joining': field(text, r'(?:joining|notice\s+period|availability)'),
+        'duties': duties,
+        'needs': needs,
+        'summary': [] if duties or needs else read_summary(text, title),
+        'subject': subject,
     }
 
 
@@ -142,8 +224,16 @@ def category(post, title):
 def job_message(job):
     lines = [f"*{job['title']}*"]
     lines += [f'{icon} {job[key]}' for icon, key in
-              (('🏢', 'company'), ('📍', 'location'), ('💼', 'experience'), ('💰', 'salary')) if job[key]]
+              (('🏢', 'company'), ('📍', 'location'), ('💼', 'experience'), ('💰', 'salary'), ('📄', 'work'), ('🕒', 'hours'),
+               ('🎓', 'qualification'), ('⏳', 'joining')) if job[key]]
+    for heading, key in (("What you'll do", 'duties'), ("What you'll need", 'needs'), ('About the job', 'summary')):
+        if job[key]:
+            lines += ['', f'_{heading}_'] + [f'• {point}' for point in job[key]]
+    if job['duties'] or job['needs'] or job['summary']:
+        lines.append('')
     lines += [f'📩 {email}' for email in job['emails']] + [f'📞 {phone}' for phone in job['phones']]
+    if job['subject'] and job['emails']:
+        lines.append(f"✉️ Email subject: {job['subject']}")
     if job['message_on_linkedin']:
         lines.append('💬 Message on LinkedIn: ' + re.sub(r'^https?://(?:www\.)?', '', job['author_url']).rstrip('/'))
     return '\n'.join(lines + ['👤 Posted by ' + ', '.join(job['authors'])])

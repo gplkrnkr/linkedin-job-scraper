@@ -54,11 +54,11 @@ To try a search that isn't in the file, put it in quotes:
 python linkedin-jobs-scraper-posts.py "referral devops kochi"
 ```
 
-Results are saved in `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, as short messages for a WhatsApp channel. Copy one job, or up to 8 as one message with a heading and a safety note. The same job posted by several people is listed once.
+Results are saved in `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, as short messages for a WhatsApp channel. Each one gives the main details, with a few points on the work and what's needed. Copy one job, or up to 5 as one message with a heading and a safety note. The same job posted by several people is listed once.
 
 Only posts from the past 24 hours are included. Older ones are removed from both files on the next run.
 
-The title, company, location, experience and salary are picked out automatically and can be wrong. Open **Read the full post** under a job before sharing it.
+The details are picked out automatically and can be wrong. Open **Read the full post** under a job before sharing it.
 
 LinkedIn's results don't include a link to each post, so each one links to the author's recent posts instead. Posts already saved are not added twice, and results are saved after every search.
 

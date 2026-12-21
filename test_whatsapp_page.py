@@ -36,10 +36,23 @@ class WhatsAppPageTest(unittest.TestCase):
     def test_finds_details(self):
         job = describe({'text': 'Hiring: Tester\n**Company:** Acme Ltd\n📍 Location: Kochi, Kerala\n'
                                 '💼 Experience: 2–4 Years | Openings: 5\n💰 Salary: ₹15,000 – ₹20,000 per month'})
-        self.assertEqual(job, {'title': 'Tester', 'company': 'Acme Ltd', 'location': 'Kochi, Kerala',
+        self.assertEqual({k: v for k, v in job.items() if v}, {'title': 'Tester', 'company': 'Acme Ltd', 'location': 'Kochi, Kerala',
                                'experience': '2–4 Years', 'salary': '₹15,000 – ₹20,000 per month'})
         job = describe({'text': 'Hiring: Tester\nLocation: As per requirement\nSalary: Attractive\nTrusted for 25 years'})
         self.assertEqual((job['location'], job['experience'], job['salary']), ('', '', ''))
+
+    def test_finds_duties_and_needs(self):
+        job = describe({'text': 'Hiring: Tester\nEmployment Type: Full-time\nShift: 2 PM – 11 PM\nKey Responsibilities:\n'
+                                'We are looking for a great tester to join us\n• Test the mobile app before each release.\n\n'
+                                '• Report problems clearly to the developers\nRequired Skills:\n• Python\n• SQL\n• Selenium\n'
+                                'Interested candidates: send your CV to hr@acme.com\nSubject: Tester – Kochi'})
+        self.assertEqual(job['duties'], ['Test the mobile app before each release', 'Report problems clearly to the developers'])
+        self.assertEqual(job['needs'], ['Python, SQL, Selenium'])
+        self.assertEqual((job['work'], job['hours'], job['subject']), ('Full-time', '2 PM – 11 PM', 'Tester – Kochi'))
+
+    def test_summary_when_there_are_no_headings(self):
+        job = describe({'text': 'Hiring: Tester\nWe are looking for someone who can test our new mobile app from end to end.\nhr@acme.com'})
+        self.assertEqual(job['summary'], ['We are looking for someone who can test our new mobile app from end to end'])
 
     def test_message(self):
         _, _, jobs = group_jobs([post('Hiring: Tester', message_on_linkedin=True, phones=['9876543210'])])[0]
