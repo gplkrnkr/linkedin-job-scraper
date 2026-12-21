@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from whatsapp_page import describe, group_jobs, job_message, write_page
+from whatsapp_page import describe, group_jobs, job_message, place_name, write_page
 
 
 def post(text, author='Asha', **extra):
@@ -26,6 +26,8 @@ class WhatsAppPageTest(unittest.TestCase):
             '🚨 HIRING ALERT 🚨\nCALLING EVERYONE!\nHIRING: Quality Head, Acme': 'Quality Head, Acme',
             'WE ARE HIRING | BANKING OPPORTUNITIES!\nOpen Positions:\n* Loan Officer': 'Loan Officer',
             'We are hiring!': 'Job opening',
+            "Project Manager? We're hiring!": 'Project Manager',
+            'We are hiring\nOpen Positions:\n1. Community Manager': 'Community Manager',
             'Career Opportunity | Reservations Executive': 'Reservations Executive',
             'Hiring F&B Manager for a leading hotel': 'F&B Manager',
             'My team at Acme is looking for a skilled Java Developer to join us': 'Java Developer',
@@ -68,6 +70,7 @@ class WhatsAppPageTest(unittest.TestCase):
     def test_remote_jobs_come_first(self):
         groups = group_jobs([post('Hiring: Tester'), post('Hiring: Tester', search_location='remote india', emails=['a@b.co'])])
         self.assertEqual([place for place, _, _ in groups], ['remote india', 'kerala'])
+        self.assertEqual(place_name('remote india'), 'Remote')
 
     def test_page_escapes_posts(self):
         with tempfile.TemporaryDirectory() as folder:

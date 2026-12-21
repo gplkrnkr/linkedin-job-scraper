@@ -73,6 +73,12 @@ class PostFilterTest(unittest.TestCase):
                 self.assertEqual(check_post(text, author), (None, 'author is looking for a job'))
         self.assertIsNotNone(check_post('We are hiring. I am looking for a tax leader who wants more. DM me', author)[0])
         self.assertIsNotNone(check_post("We're hiring! I'm looking for a skilled tester for this role. DM me", author)[0])
+        for text, reason in (
+            ("Hiring in 2027? We help companies build remote teams. DM me", 'sells hiring services'),
+            ('Now hiring sales closers. Apply: https://t.me/acme or DM me', 'asks people to apply on Telegram'),
+            ('Is anyone hiring? I have been looking for a Project Manager role for two years. DM me', 'author is looking for a job')):
+            with self.subTest(text):
+                self.assertEqual(check_post(text, author), (None, reason))
         emails = ' '.join(f'hr@company{n}.com' for n in range(6))
         self.assertEqual(check_post('Hiring roundup ' + emails, author), (None, 'a list of contacts from many companies'))
 

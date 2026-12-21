@@ -17,14 +17,15 @@ OFFERS_REFERRAL = re.compile(
 CATEGORIES = [
     ('Hospitality', '🏨', r'hotel|resort|chef|cook|waiter|barista|catering|housekeep|front office|guest|f&b|restaurant|reservation'),
     ('Marketing & Content', '🎨', r'marketing|seo|content|video|graphic|design|social media|copywriter|photograph'),
-    ('Sales, Finance & Customer Roles', '📈', r'sales|zonal|business development|relationship|tele-?caller|crm|customer|account|branch|financ|insurance|service advisor'),
-    ('IT & Data', '💻', r'develop|deployment|software|program|devops|cloud|data|full.?stack|front.?end|back.?end|python|java|\.net|sql|linux|cyber|grc|network|angular|react|flutter|scrum|test|\b(?:it|ai|ml|qa|sap|ui|ux|tech)\b'),
+    ('Sales, Finance & Customer Roles', '📈', r'\bsales\b|telesales|zonal|business development|\bbd[em]\b|lead generation|growth|e-?commerce|relationship|tele-?caller|crm|customer|account|branch|financ|insurance|service advisor'),
+    ('HR & Recruitment', '👥', r'\bhr\b|recruit|talent|human resource'),
+    ('IT & Data', '💻', r'(?<!business )develop(?!ment (?:manager|executive|intern))|salesforce|oracle|servicenow|d365|boomi|informatica|architect|integration|api\b|datadog|systems analyst|blue yonder|apigee|security|deployment|software|program|devops|cloud|data|full.?stack|front.?end|back.?end|python|java|\.net|sql|linux|cyber|grc|network|angular|react|flutter|scrum|test|\b(?:it|ai|ml|qa|sap|ui|ux|tech)\b'),
 ]
-OTHER = ('HR, Education, Engineering & Other', '🛠️')
+OTHER = ('Education, Engineering & Other', '🛠️')
 REFERRALS = ('Referrals', '🤝')
 
 ACRONYMS = {'HR', 'IT', 'AI', 'ML', 'QA', 'QC', 'CRM', 'SEO', 'UI', 'UX', 'SQL', 'MS', 'AWS', 'GRC', 'HSE', 'GM', 'BDA', 'BDE',
-            'MBA', 'SAP', 'ERP', 'FDE', 'B2B', 'NBFC', 'MEP', 'ITI', 'PHP', 'API', 'F&B', '.NET', 'LPO', 'NDT', 'CNC', 'BPO'}
+            'MBA', 'SAP', 'ERP', 'FDE', 'B2B', 'NBFC', 'MEP', 'ITI', 'PHP', 'API', 'F&B', '.NET', 'LPO', 'NDT', 'CNC', 'BPO', 'US', 'UK', 'MDG', 'PCB', 'PLM', 'HCM'}
 SMALL_WORDS = {'and', 'of', 'for', 'in', 'cum', 'to', 'the', 'at', 'with'}
 
 TITLE_LABEL = re.compile(r'^(?:job\s+)?(?:position|title|role|designation)s?\s*[:|–-]\s*(.+)', re.I)
@@ -38,7 +39,7 @@ WANTED = re.compile(
     r"(?=\s+(?:to|who|with|for|at|in|on|roles?|positions?|based|on)\b|[,!(:\n]|\.\s|\.?$)", re.M)
 NOT_A_TITLE = re.compile(
     r"^(?:are|we|we're|join|multiple|exciting|exceptional|looking|do|dear|hi|hello|here|our|know|alert|if|is|be|apply|location|"
-    r"individual contributor|based on|as per|career|opportunit|to|you|your|in|india|remote|latest)\b|\bopportunit|\bopenings?\W*$", re.I)
+    r"individual contributor|based on|as per|career|opportunit|to|you|your|at|in|india|remote|latest)\b|\bopportunit|\bopenings?\W*$", re.I)
 COMPANY = re.compile(
     r"^[^\w\n]*([A-Z][\w&.,'® -]{2,50}?)\s+is\s+(?:currently\s+|now\s+)?(?:looking|hiring|expanding|seeking|inviting|growing)\b", re.M)
 NOT_A_COMPANY = re.compile(r"^(?:let's|our|my|the|this|it|he|she|who|what|there|one|an?)\b", re.I)
@@ -73,7 +74,7 @@ def field(text, labels):
     """Read a "Label: value" line."""
     m = re.search(rf'\b(?:{labels})[ \t*]*[:|–-][ \t*]*([^\n]+)', text, re.I)
     value = tidy(m.group(1)).rstrip('.') if m else ''
-    return '' if re.match(r'(?:as per|based on|not specified|hiring|requirements?\b)', value, re.I) else value
+    return '' if re.match(r'(?:as per|based on|not specified|hiring|requirements?\b|location$|experience\b)', value, re.I) else value
 
 
 def shorten(point, limit=130):
@@ -147,7 +148,8 @@ def find_title(text):
     lines = [line for line in lines if re.search(r'[^\W\d_]', line)]
 
     def usable(value):
-        value = tidy(re.sub(r'\s+for\s+(?:an?|our|the)\s.*', '', value.split('|')[0]))
+        value = re.sub(r'\s+for\s+(?:an?|our|the)\s.*', '', value.split('|')[0])
+        value = tidy(re.sub(r"^\d+[.)]\s+|[?!.,]*\s*(?:we'?re|we are) hiring.*", '', value, flags=re.I)).rstrip('!.')
         return value if 2 < len(value) <= 80 and not value.endswith('…') and not NOT_A_TITLE.search(value) else ''
 
     for line in lines:
@@ -174,7 +176,7 @@ def find_title(text):
         m = re.match(r'\d+[.)]\s+([A-Z].{3,60})$', line)
         if m and usable(m.group(1)):
             return title_case(usable(m.group(1)))
-    first = title_case(tidy(lines[0].split('|')[0])) if lines else ''
+    first = title_case(usable(lines[0]) or tidy(lines[0].split('|')[0])) if lines else ''
     return first if first and not HIRING_LINE.match(first) else 'Job opening'
 
 
@@ -184,7 +186,7 @@ def describe(post):
     company = field(text, r'company(?:\s+name)?|organi[sz]ation')
     if not company:
         company = next((tidy(m.group(1)) for m in COMPANY.finditer(text) if not NOT_A_COMPANY.match(m.group(1))), '')
-    location = field(text, r'(?:job\s+|work\s+)?locations?')
+    location = re.sub(r'^requirement:\s*', '', field(text, r'(?:job\s+|work\s+)?locations?(?:\s+requirement)?'), flags=re.I)
     if not location:
         m = re.search(r'📍\s*([^\n]+)', text)
         location = tidy(m.group(1)) if m else ''
@@ -260,10 +262,16 @@ def group_jobs(posts):
     return [(place, order[i], groups[place, i]) for place, i in keys]
 
 
+def place_name(place):
+    # "remote india" is how the search is worded; readers only need "Remote"
+    return 'Remote' if place.lower().startswith('remote') else place
+
+
 def write_page(posts, path, now=None):
     now = now or datetime.now()
     body, total = [], 0
     for place, (name, icon), jobs in group_jobs(posts):
+        place = place_name(place)
         total += len(jobs)
         heading = f'{place} jobs'.strip().capitalize() + f': {name}'
         body.append(f'<h2>{icon} {html.escape(heading)} <small>{len(jobs)}</small></h2>')

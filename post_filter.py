@@ -51,10 +51,20 @@ SEEKER = re.compile(r"""
         (?!candidates|someone|people|professionals|freshers|(?:an?\s+)?(?:experienced|skilled|talented|passionate|motivated|creative)\b)
         [^.\n]{0,60}\b(?:roles?|jobs?|positions?|opportunit(?:y|ies))\b
   | \bmy\s+first\s+(?:job|role|opportunity)\b
+  | \blooking\s+for\s+my\s+next\b
+  | \bi(?:\s+have|'ve)\s+been\s+looking\s+for\b
   | \b(?:vouch\s+for|recommend)\s+my\s+friend\b
   | \bif\s+your\s+(?:team|company|organi[sz]ation)\s+is\s+hiring\b
   | \b(?:attached|here\s+is|sharing)\s+my\s+(?:resume|cv)\b
 """, re.I | re.X)
+# The author sells hiring or outsourcing services to companies
+SELLER = re.compile(r"""
+    \bwe\s+(?:can\s+)?help\s+(?:you|companies|organi[sz]ations|businesses|founders|startups)\s+(?:to\s+)?(?:find|build|hire)\b
+  | \bour\s+talent\s+expertise\b | \bwhy\s+partner\s+with\s+us\b | \bexpansion\s+partner\b
+  | \blooking\s+for\s+(?:our\s+)?(?:\w+\s+)?clients\s+to\s+partner\b
+  | \bif\s+you\s+(?:are\s+planning|need)\b[^.\n]{0,60}\bneed\s+an?\b[^.\n]{0,30},\s*(?:send|message|dm)\b
+""", re.I | re.X)
+TELEGRAM = re.compile(r'\bt\.me/|\b(?:message|contact|apply|dm)\s+(?:us|me)?\s*(?:directly\s+)?(?:on|via|through)\s+telegram\b', re.I)
 MOST_EMAILS = 5
 OPEN_TO_WORK = re.compile(r'#?\bopen\s?to\s?work\b', re.I)
 # Hiring stated in the text, not only in a hashtag or as "hiring manager"
@@ -113,6 +123,10 @@ def check_post(text, author_url):
         return None, 'not posted by an individual'
     if SEEKER.search(text) or (OPEN_TO_WORK.search(text) and not OFFERS_JOB.search(text)):
         return None, 'author is looking for a job'
+    if SELLER.search(text):
+        return None, 'sells hiring services'
+    if TELEGRAM.search(text):
+        return None, 'asks people to apply on Telegram'
     if not HIRING.search(text):
         return None, 'not a hiring post'
     if BIRTH_DATE.search(text) and RESUME.search(text):
