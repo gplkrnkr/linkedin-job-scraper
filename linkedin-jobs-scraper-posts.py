@@ -1,9 +1,12 @@
 """Find LinkedIn posts by individuals who are hiring or offering a referral and say how to reach them.
 
     python linkedin-jobs-scraper-posts.py --login
-    python linkedin-jobs-scraper-posts.py "hiring python developer kochi" "referral devops kerala"
+    python linkedin-jobs-scraper-posts.py                     # every search in job_parameters.csv
+    python linkedin-jobs-scraper-posts.py --only kerala       # only the rows for Kerala
+    python linkedin-jobs-scraper-posts.py "referral devops kochi"
 """
 import argparse
+import csv
 import hashlib
 import html
 import json
@@ -17,10 +20,12 @@ from urllib.parse import urlencode, urljoin
 
 from bs4 import BeautifulSoup
 from selenium import webdriver
+from selenium.common.exceptions import WebDriverException
 
 from post_filter import check_post
 
 PROFILE = Path.home() / '.linkedin-jobs-scraper'
+SEARCH_FILE = Path('job_parameters.csv')
 JSON_FILE = Path('linkedin_job_posts.json')
 HTML_FILE = Path('linkedin_job_posts.html')
 PAGE_FILE = Path('linkedin_search_page.html')
@@ -35,6 +40,22 @@ document.querySelectorAll('button').forEach(b => {
   if (/^(…|\\.\\.\\.)?\\s*(see )?more$/i.test(b.innerText.trim())) b.click();
 });
 """
+
+
+def read_searches(only=None, path=SEARCH_FILE):
+    """Turn each row of the CSV into a (search, number of posts) pair."""
+    if not path.exists():
+        sys.exit(f'{path} was not found. Run this from the project folder, or give a search in quotes.')
+    searches = []
+    with path.open(encoding='utf-8-sig', newline='') as file:
+        for line, row in enumerate(csv.DictReader(file), 2):
+            keywords, location = (row.get('keywords') or '').strip(), (row.get('location') or '').strip()
+            number = (row.get('number') or '').strip()
+            if not keywords or not number.isdigit() or int(number) == 0:
+                print(f'Skipping line {line} of {path}: it needs keywords and a number above 0')
+            elif not only or only.lower() in (keywords.lower(), location.lower()):
+                searches.append((f'hiring {keywords} {location}'.strip(), int(number)))
+    return searches
 
 
 def search_url(query, period):
@@ -105,13 +126,15 @@ def is_signed_out(driver):
     return any(part in driver.current_url for part in SIGNED_OUT)
 
 
-def load_results(driver, url, scrolls):
-    """Open a results page, scroll to load more posts, and return its HTML."""
+def load_results(driver, url, scrolls, number=None):
+    """Open a results page, scroll until it holds enough posts, and return its HTML."""
     driver.get(url)
     time.sleep(5)
     if is_signed_out(driver):
         sys.exit('LinkedIn wants you to sign in or pass a check. Run this script with --login first.')
     for _ in range(scrolls):
+        if number and len(driver.find_elements('css selector', POST)) >= number:
+            break
         driver.execute_script('window.scrollTo(0, document.body.scrollHeight);')
         time.sleep(random.uniform(2, 4))  # stay gentle on LinkedIn
     driver.execute_script(EXPAND_POSTS)
@@ -148,12 +171,35 @@ function copyPost(i, button) {{
 </body></html>""", encoding='utf-8')
 
 
+def save_matches(page, number, saved, seen, reasons):
+    """Add the wanted posts on one results page to the saved ones and write both files."""
+    found = extract_posts(page)
+    if not found:
+        PAGE_FILE.write_text(page, encoding='utf-8')
+        print(f'  No posts could be read. The page was saved to {PAGE_FILE} so it can be checked.')
+    before = len(saved)
+    for post in found[:number]:
+        if post['id'] in seen:
+            continue
+        seen.add(post['id'])
+        details, reason = check_post(post['text'], post['author_url'])
+        if details:
+            saved[post['id']] = {**post, **details}
+        else:
+            reasons[reason] += 1
+    posts = sorted(saved.values(), key=lambda p: not p['mentions_referral'])
+    JSON_FILE.write_text(json.dumps(posts, indent=2, ensure_ascii=False), encoding='utf-8')
+    write_html(posts)
+    print(f'  {len(found[:number])} posts read, {len(saved) - before} new matches')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('queries', nargs='*', help='one or more searches, each in quotes')
+    parser.add_argument('queries', nargs='*', help=f'searches in quotes, instead of the ones in {SEARCH_FILE}')
     parser.add_argument('--login', action='store_true', help='sign in to LinkedIn, needed once before searching')
+    parser.add_argument('--only', help=f'use only the rows of {SEARCH_FILE} with this keyword or location')
     parser.add_argument('--period', choices=['24h', 'week', 'month'], default='week')
-    parser.add_argument('--scrolls', type=int, default=5, help='how far to scroll each search (default 5)')
+    parser.add_argument('--scrolls', type=int, default=5, help='most times to scroll each search (default 5)')
     parser.add_argument('--profile', default=PROFILE, help='Chrome profile that is signed in to LinkedIn')
     parser.add_argument('--headless', action='store_true', help='hide the browser window')
     parser.add_argument('--from-html', type=Path, help='read a saved results page instead of opening LinkedIn')
@@ -162,40 +208,30 @@ def main():
     if args.login:
         return sign_in(args.profile)
 
-    pages = []
+    saved = {p['id']: p for p in json.loads(JSON_FILE.read_text(encoding='utf-8'))} if JSON_FILE.exists() else {}
+    seen, reasons = set(), Counter()
     if args.from_html:
-        pages.append(args.from_html.read_text(encoding='utf-8'))
+        save_matches(args.from_html.read_text(encoding='utf-8'), None, saved, seen, reasons)
     else:
-        queries = args.queries or [input('What to search for (e.g. hiring python developer kochi): ').strip()]
+        searches = [(query, None) for query in args.queries] or read_searches(args.only)
+        if not searches:
+            sys.exit(f'No searches to run. Check {SEARCH_FILE} and --only.')
         driver = open_browser(args.profile, args.headless)
         try:
-            for query in queries:
-                print(f'Searching: {query}')
-                pages.append(load_results(driver, search_url(query, args.period), args.scrolls))
+            for i, (query, number) in enumerate(searches, 1):
+                if i > 1:
+                    time.sleep(random.uniform(4, 8))
+                print(f'[{i}/{len(searches)}] {query}')
+                try:
+                    page = load_results(driver, search_url(query, args.period), args.scrolls, number)
+                except WebDriverException as e:
+                    print(f'  Skipped, the page did not load: {e.msg}')
+                    continue
+                save_matches(page, number, saved, seen, reasons)
         finally:
             driver.quit()
 
-    saved = {p['id']: p for p in json.loads(JSON_FILE.read_text(encoding='utf-8'))} if JSON_FILE.exists() else {}
-    before, reasons, seen = len(saved), Counter(), set()
-    for page in pages:
-        found = extract_posts(page)
-        if not found:
-            PAGE_FILE.write_text(page, encoding='utf-8')
-            print(f'No posts could be read. The page was saved to {PAGE_FILE} so the selectors can be checked.')
-        for post in found:
-            if post['id'] in seen:
-                continue
-            seen.add(post['id'])
-            details, reason = check_post(post['text'], post['author_url'])
-            if details:
-                saved[post['id']] = {**post, **details}
-            else:
-                reasons[reason] += 1
-
-    posts = sorted(saved.values(), key=lambda p: not p['mentions_referral'])
-    JSON_FILE.write_text(json.dumps(posts, indent=2, ensure_ascii=False), encoding='utf-8')
-    write_html(posts)
-    print(f'Read {len(seen)} posts, added {len(saved) - before} new. {len(posts)} saved in {HTML_FILE}')
+    print(f'Done. {len(saved)} posts saved in {HTML_FILE}')
     for reason, count in reasons.most_common():
         print(f'  skipped {count}: {reason}')
 

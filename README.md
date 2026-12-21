@@ -30,16 +30,33 @@ That folder gives access to your LinkedIn account, so never share it.
 
 ## Find posts
 
-```bash
-python linkedin-jobs-scraper-posts.py "hiring python developer kochi" "referral devops kerala"
+**1. Choose what to search for** in `job_parameters.csv`. Each row is one search: `developer,kerala,60` searches for "hiring developer kerala" and reads up to 60 posts.
+
+```csv
+keywords,location,number
+developer,kerala,60
+data science,karnataka,60
 ```
 
-Results are added to `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, which has a **Copy** button for pasting each post into WhatsApp. Posts already saved are not added twice.
+**2. Run the searches.** The file has 102 rows, so start with one keyword or location rather than all of them:
+
+```bash
+python linkedin-jobs-scraper-posts.py --only kerala    # rows with this exact keyword or location
+python linkedin-jobs-scraper-posts.py                  # every row
+```
+
+To try a search that isn't in the file, put it in quotes:
+
+```bash
+python linkedin-jobs-scraper-posts.py "referral devops kochi"
+```
+
+Results are added to `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, which has a **Copy** button for pasting each post into WhatsApp. Posts already saved are not added twice, and results are saved after every search.
 
 | Option | What it does |
 | --- | --- |
 | `--period 24h`, `week` or `month` | How recent posts must be. Default: `week`. |
-| `--scrolls 5` | How far to scroll each search. More scrolls load more posts. |
+| `--scrolls 5` | The most times to scroll each search. Raise it if searches stop before reaching their `number`. |
 | `--headless` | Hides the browser window. |
 | `--from-html FILE` | Reads a saved results page instead of opening LinkedIn. |
 
