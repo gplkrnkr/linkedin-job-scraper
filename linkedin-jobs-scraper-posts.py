@@ -226,7 +226,8 @@ def main():
     now, hours = datetime.now(), PERIOD_HOURS[args.period]
     saved = json.loads(JSON_FILE.read_text(encoding='utf-8')) if JSON_FILE.exists() else []
     oldest = (now - timedelta(hours=hours)).isoformat(timespec='seconds')
-    saved = {p['id']: p for p in saved if p.get('posted_at', '') >= oldest}  # drop posts that are now too old
+    # Drop posts that are now too old, or that the current rules no longer accept
+    saved = {p['id']: p for p in saved if p.get('posted_at', '') >= oldest and check_post(p['text'], p['author_url'])[0]}
     seen, reasons = set(), Counter()
     if args.from_html:
         save_matches(args.from_html.read_text(encoding='utf-8'), None, saved, seen, reasons, now, hours)

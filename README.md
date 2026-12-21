@@ -7,6 +7,7 @@ A post is kept only if it:
 - was posted by an individual's profile
 - is about hiring or a referral, and not from someone looking for a job
 - includes an email address, a phone number, or an invitation to message them on LinkedIn
+- is not a list of contacts from many companies
 - does not ask for a date of birth along with a resume, which can be a sign of a scam
 
 Posts that offer a referral are listed first.

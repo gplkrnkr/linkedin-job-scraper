@@ -63,6 +63,19 @@ class PostFilterTest(unittest.TestCase):
             self.assertEqual(find_phones(text), [], text)
         self.assertFalse(asks_for_message('No DMs please, do not message me'))
 
+    def test_skips_job_seekers_and_contact_lists(self):
+        author = 'https://www.linkedin.com/in/asha'
+        for text in ('Open to leadership opportunities. If you are hiring, DM me',
+                     "I'm a full stack developer with 3 years in. If your team is hiring, message me here",
+                     'I am actively looking for MERN Stack Developer roles. Hiring managers, please DM me',
+                     'Excited to vouch for my friend Ravi. Hiring? DM me'):
+            with self.subTest(text):
+                self.assertEqual(check_post(text, author), (None, 'author is looking for a job'))
+        self.assertIsNotNone(check_post('We are hiring. I am looking for a tax leader who wants more. DM me', author)[0])
+        self.assertIsNotNone(check_post("We're hiring! I'm looking for a skilled tester for this role. DM me", author)[0])
+        emails = ' '.join(f'hr@company{n}.com' for n in range(6))
+        self.assertEqual(check_post('Hiring roundup ' + emails, author), (None, 'a list of contacts from many companies'))
+
     def test_remote_jobs_must_suit_india(self):
         for text, location, reason in (
             ('Hiring a developer, 100% remote', 'Remote', None),

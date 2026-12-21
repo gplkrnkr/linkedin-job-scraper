@@ -45,8 +45,17 @@ SEEKER = re.compile(r"""
         (?:job|role|position|opportunit|internship|work|change)
   | \b(?:please|kindly|someone|anyone)\s+(?:\w+\s+)?refer\s+me\b
   | \bhire\s+me\b
+  | ^\W*open\s+to\b
+  | ^\W*i'?m\s+an?\b[^\n]{0,80}\b(?:developer|engineer|analyst|recruiter|designer|graduate|fresher)\b[^\n]{0,30}\byears?\b
+  | \bi(?:'m|\s+am)\s+(?:(?:now|currently|actively|also|still)\s+)*looking\s+for\s+
+        (?!candidates|someone|people|professionals|freshers|(?:an?\s+)?(?:experienced|skilled|talented|passionate|motivated|creative)\b)
+        [^.\n]{0,60}\b(?:roles?|jobs?|positions?|opportunit(?:y|ies))\b
+  | \bmy\s+first\s+(?:job|role|opportunity)\b
+  | \b(?:vouch\s+for|recommend)\s+my\s+friend\b
+  | \bif\s+your\s+(?:team|company|organi[sz]ation)\s+is\s+hiring\b
   | \b(?:attached|here\s+is|sharing)\s+my\s+(?:resume|cv)\b
 """, re.I | re.X)
+MOST_EMAILS = 5
 OPEN_TO_WORK = re.compile(r'#?\bopen\s?to\s?work\b', re.I)
 # Hiring stated in the text, not only in a hashtag or as "hiring manager"
 OFFERS_JOB = re.compile(r'(?<!#)\bhiring\b(?!\s+(?:manager|team|process))', re.I)
@@ -114,6 +123,8 @@ def check_post(text, author_url):
         'message_on_linkedin': asks_for_message(text),
         'mentions_referral': bool(REFERRAL.search(text)),
     }
+    if len(details['emails']) > MOST_EMAILS:
+        return None, 'a list of contacts from many companies'
     if not (details['emails'] or details['phones'] or details['message_on_linkedin']):
         return None, 'no email, phone or invitation to message'
     return details, None
