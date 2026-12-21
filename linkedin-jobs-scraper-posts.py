@@ -11,6 +11,7 @@ import hashlib
 import json
 import random
 import re
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -21,6 +22,7 @@ from urllib.parse import urlencode, urljoin
 from bs4 import BeautifulSoup
 from selenium import webdriver
 from selenium.common.exceptions import WebDriverException
+from selenium.webdriver.common.driver_finder import DriverFinder
 
 from post_filter import check_post
 from whatsapp_page import write_page
@@ -38,6 +40,7 @@ NO_RESULTS = 'No results found'
 AGE = re.compile(r'^(\d+)(mo|yr|[mhdw])\b')
 HOURS = {'m': 1 / 60, 'h': 1, 'd': 24, 'w': 168, 'mo': 720, 'yr': 8760}
 PERIOD_HOURS = {'24h': 24, 'week': 168, 'month': 744}
+LOGIN_URL = 'https://www.linkedin.com/login'
 SIGNED_OUT = ('/login', '/authwall', '/uas/', '/signup', '/checkpoint')
 
 # Results scroll inside the page's main panel, not the window
@@ -116,23 +119,28 @@ def open_browser(profile, headless):
     return driver
 
 
-def sign_in(profile, timeout=600):
-    """Open LinkedIn's sign-in page and wait for the user to finish signing in."""
-    driver = open_browser(profile, headless=False)
+def sign_in(profile):
+    """Let the user sign in with an ordinary Chrome window, then check that it worked."""
+    # Google refuses sign-in in a browser controlled by a script, so Selenium is not used for this window
+    chrome = DriverFinder(webdriver.ChromeService(), webdriver.ChromeOptions()).get_browser_path()
+    print('Sign in to LinkedIn in the Chrome window. When you see your feed, close the window (on a Mac, quit Chrome).')
+    subprocess.run([
+        chrome, f'--user-data-dir={Path(profile).expanduser()}',
+        '--password-store=basic', '--use-mock-keychain',  # Selenium's settings, so that it can read the sign-in later
+        '--no-first-run', '--no-default-browser-check', '--disable-background-mode', LOGIN_URL,
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        driver.get('https://www.linkedin.com/login')
-        print('Sign in to LinkedIn in the browser window. Waiting up to 10 minutes...')
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if driver.get_cookie('li_at') and not is_signed_out(driver):
-                print('Signed in. You can now run a search.')
-                return
-            time.sleep(1)
-        sys.exit('Sign-in was not completed in time.')
+        driver = open_browser(profile, headless=True)
     except WebDriverException:
-        sys.exit('The browser window closed before sign-in finished. Run --login again and leave the window open.')
+        sys.exit('The sign-in could not be checked. Close every Chrome window opened by this script, then run --login again.')
+    try:
+        # Reads the saved cookies without opening LinkedIn
+        cookies = driver.execute_cdp_cmd('Storage.getCookies', {})['cookies']
     finally:
         driver.quit()
+    if not any(c['name'] == 'li_at' and c['domain'].endswith('linkedin.com') for c in cookies):
+        sys.exit('You are not signed in yet. Run --login again, and close the window only after you see your feed.')
+    print('Signed in. You can now run a search.')
 
 
 def is_signed_out(driver):

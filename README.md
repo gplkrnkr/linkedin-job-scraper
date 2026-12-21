@@ -21,7 +21,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Then sign in to LinkedIn once. This opens a separate Chrome profile, saved in `~/.linkedin-jobs-scraper`, that later searches reuse. Tick **Keep me logged in** if LinkedIn offers it.
+Then sign in to LinkedIn once. This opens an ordinary Chrome window with its own profile, saved in `~/.linkedin-jobs-scraper`, that later searches reuse. Tick **Keep me logged in** if LinkedIn offers it. When you see your feed, close the window, and the script will confirm that you're signed in.
 
 ```bash
 python linkedin-jobs-scraper-posts.py --login
