@@ -20,13 +20,13 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Then sign in to LinkedIn once. This opens a separate Chrome profile that the post search reuses. Tick **Keep me logged in**.
+Then sign in to LinkedIn once. This opens a separate Chrome profile, saved in `~/.linkedin-jobs-scraper`, that later searches reuse. Tick **Keep me logged in** if LinkedIn offers it.
 
 ```bash
-python -m linkedin_jobs_scraper.login --user-data-dir ~/.linkedin-jobs-scraper
+python linkedin-jobs-scraper-posts.py --login
 ```
 
-The profile folder, and the cookie values the command prints, give access to your LinkedIn account. Never share or commit them.
+That folder gives access to your LinkedIn account, so never share it.
 
 ## Find posts
 
@@ -55,58 +55,7 @@ python -m unittest test_post_filter
 
 Phone matching covers Indian mobile numbers and international numbers that start with `+`. It does not find Indian landlines.
 
-## Job listings (older workflow)
-
-These scripts search LinkedIn's Jobs section, which is mostly company listings, so they rarely find referral posts. They read the login from environment variables, using the values printed by the sign-in command above:
-
-```bash
-export LI_RM_COOKIE='<li_rm value>'
-export LI_BCOOKIE='<bcookie value>'    # keep any double quotes inside the value
-```
-
-**1. Choose your searches** in `job_parameters.csv`. `number` is the maximum number of jobs for that search.
-
-```csv
-keywords,location,number
-developer,kerala,60
-data science,karnataka,60
-```
-
-The current file has 102 searches of up to 60 jobs each, so try a few rows first.
-
-**2. Scrape.** This fetches jobs from the past week and adds them to the end of `jobs_output.md`.
-
-```bash
-python linkedin-jobs-scraper-jobs.py
-```
-
-**3. Remove old posts (optional).** This asks for a cutoff date, then rewrites `jobs_output.md`. Posts without a date are removed too.
-
-```bash
-python delete_older_posts_by_date.py
-```
-
-**4. Build the WhatsApp page.**
-
-```bash
-python contact_details_finder.py    # writes jobs_output.html
-python process_jobs.py              # writes whatsapp_jobs.html
-```
-
-Open `whatsapp_jobs.html` in a browser and use the **Copy** button on each job. Both HTML files are overwritten on every run.
-
-## Other scripts
-
-| Script | What it does |
-| --- | --- |
-| `linkedin-jobs-scraper.py` | Original job listing search. Prompts for one search and prints the results. |
-| `linkedin-jobs-scraper-jobs-with-referral.py` | Prompts for one job listing search and tries to add who posted each job. Uses `LinkedInJobPosterExtractor.py`. |
-| `jobs-summarizer.py` | Prints the jobs in `jobs_output.md` grouped by location, industry or experience. Needs `python -m spacy download en_core_web_sm`. It has only one industry defined, so every job is labelled "Technology". |
-| `LinkedInPostSearcher.py` | Helper for finding who shared a job. Not used by any script. |
-| `linkedin-jobs-scraper-posts.old.py` | The earlier post search, kept for reference. It does not work, and its packages are not in `requirements.txt`. |
-
 ## Before you run it
 
 - LinkedIn's terms restrict automated scraping, and heavy use can get an account limited. Keep searches small.
 - Results contain people's names and contact details, so take care where you share them.
-- The older job listing scripts send job links to TinyURL to be shortened.

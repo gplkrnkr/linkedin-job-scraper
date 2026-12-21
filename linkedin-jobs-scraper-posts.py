@@ -1,5 +1,6 @@
 """Find LinkedIn posts by individuals who are hiring or offering a referral and say how to reach them.
 
+    python linkedin-jobs-scraper-posts.py --login
     python linkedin-jobs-scraper-posts.py "hiring python developer kochi" "referral devops kerala"
 """
 import argparse
@@ -83,13 +84,33 @@ def open_browser(profile, headless):
     return driver
 
 
+def sign_in(profile, timeout=600):
+    """Open LinkedIn's sign-in page and wait for the user to finish signing in."""
+    driver = open_browser(profile, headless=False)
+    try:
+        driver.get('https://www.linkedin.com/login')
+        print('Sign in to LinkedIn in the browser window. Waiting up to 10 minutes...')
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if driver.get_cookie('li_at') and not is_signed_out(driver):
+                print('Signed in. You can now run a search.')
+                return
+            time.sleep(1)
+        sys.exit('Sign-in was not completed in time.')
+    finally:
+        driver.quit()
+
+
+def is_signed_out(driver):
+    return any(part in driver.current_url for part in SIGNED_OUT)
+
+
 def load_results(driver, url, scrolls):
     """Open a results page, scroll to load more posts, and return its HTML."""
     driver.get(url)
     time.sleep(5)
-    if any(part in driver.current_url for part in SIGNED_OUT):
-        sys.exit('LinkedIn wants you to sign in or pass a check. Run:\n'
-                 f'  python -m linkedin_jobs_scraper.login --user-data-dir {PROFILE}')
+    if is_signed_out(driver):
+        sys.exit('LinkedIn wants you to sign in or pass a check. Run this script with --login first.')
     for _ in range(scrolls):
         driver.execute_script('window.scrollTo(0, document.body.scrollHeight);')
         time.sleep(random.uniform(2, 4))  # stay gentle on LinkedIn
@@ -130,12 +151,16 @@ function copyPost(i, button) {{
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('queries', nargs='*', help='one or more searches, each in quotes')
+    parser.add_argument('--login', action='store_true', help='sign in to LinkedIn, needed once before searching')
     parser.add_argument('--period', choices=['24h', 'week', 'month'], default='week')
     parser.add_argument('--scrolls', type=int, default=5, help='how far to scroll each search (default 5)')
     parser.add_argument('--profile', default=PROFILE, help='Chrome profile that is signed in to LinkedIn')
     parser.add_argument('--headless', action='store_true', help='hide the browser window')
     parser.add_argument('--from-html', type=Path, help='read a saved results page instead of opening LinkedIn')
     args = parser.parse_args()
+
+    if args.login:
+        return sign_in(args.profile)
 
     pages = []
     if args.from_html:
