@@ -16,12 +16,17 @@ KEEP = [
     "I'm looking for a Java developer for our team, send me a DM",
     'Hiring freshers, https://wa.me/919876543210',
     "Hiring! Please don't DM me, mail jobs@acme.com",
+    'Hiring: Senior Python Developer. Interested candidates can DM their profiles.',
+    'Exciting openings at Acme! DM https://lnkd.in/abc your updated resume',
+    'WE ARE HIRING! Email hr@acme.com #jobs #OpenToWork',
 ]
 DROP = [
     'We are hiring! Apply through the link: https://lnkd.in/abc123',
     'I am actively looking for a new job in Kerala. Contact me at me@x.com',
     'I have been laid off. Please refer me for any opening, 9876543210',
     '#OpenToWork Any openings? DM me',
+    'Recruiters: if you have an open role in your team, please DM me. #OpenToWork #Hiring',
+    'To every hiring manager: I am still applying. DM me. #OpenToWork',
     'Great time speaking at the conference. DM me for the slides',
     'We are hiring. Salary 600000 - 1200000, Job ID: 9876543210, apply on the website',
     'We are hiring. Apply on the website and please do not DM me',

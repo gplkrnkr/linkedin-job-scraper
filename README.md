@@ -51,7 +51,7 @@ To try a search that isn't in the file, put it in quotes:
 python linkedin-jobs-scraper-posts.py "referral devops kochi"
 ```
 
-Results are added to `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, which has a **Copy** button for pasting each post into WhatsApp. Posts already saved are not added twice, and results are saved after every search.
+Results are added to `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, which has a **Copy** button for pasting each post into WhatsApp. LinkedIn's results don't include a link to each post, so each one links to the author's recent posts instead. Posts already saved are not added twice, and results are saved after every search.
 
 | Option | What it does |
 | --- | --- |
@@ -60,7 +60,7 @@ Results are added to `linkedin_job_posts.json` and shown in `linkedin_job_posts.
 | `--headless` | Hides the browser window. |
 | `--from-html FILE` | Reads a saved results page instead of opening LinkedIn. |
 
-**If no posts can be read,** LinkedIn's page layout probably differs from what the script expects. The page is saved to `linkedin_search_page.html`; use it to update `POST` and `POST_TEXT` at the top of the script. The post search has been tested on a mock page, not yet on the live site.
+**If no posts can be read,** LinkedIn's page layout probably differs from what the script expects. The page is saved to `linkedin_search_page.html`; use it to update `POST` and `POST_TEXT` at the top of the script. LinkedIn's layout was last checked on 22 December 2026.
 
 ### Changing what counts as a match
 
