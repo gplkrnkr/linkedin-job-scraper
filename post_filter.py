@@ -58,6 +58,10 @@ REFERRAL = re.compile(r"""
   | \bcompany\s+i\s+work\b | \bwhere\s+i\s+work\b
 """, re.I | re.X)
 
+# A referral or job post has no need for a date of birth, so treat it as a possible scam
+BIRTH_DATE = re.compile(r"\b(?:d\.?\s?o\.?\s?b\b|date\s+of\s+birth|birth\s?date)", re.I)
+RESUME = re.compile(r"\b(?:resume|résumé|cv|curriculum\s+vitae|bio-?data)\b", re.I)
+
 
 def clean(text):
     """Turn the bold and italic Unicode letters people use on LinkedIn into plain text."""
@@ -102,6 +106,8 @@ def check_post(text, author_url):
         return None, 'author is looking for a job'
     if not HIRING.search(text):
         return None, 'not a hiring post'
+    if BIRTH_DATE.search(text) and RESUME.search(text):
+        return None, 'asks for a date of birth and resume'
     details = {
         'emails': find_emails(text),
         'phones': find_phones(text),
