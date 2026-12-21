@@ -7,8 +7,9 @@ A post is kept only if it:
 - was posted by an individual's profile
 - is about hiring or a referral, and not from someone looking for a job
 - includes an email address, a phone number, or an invitation to message them on LinkedIn
+- does not ask for a date of birth along with a resume, which can be a sign of a scam
 
-Posts that mention a referral, the author's own team or company, or a friend or relative are marked and listed first.
+Posts that offer a referral are listed first.
 
 ## Setup
 
@@ -51,23 +52,29 @@ To try a search that isn't in the file, put it in quotes:
 python linkedin-jobs-scraper-posts.py "referral devops kochi"
 ```
 
-Results are added to `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, which has a **Copy** button for pasting each post into WhatsApp. Posts already saved are not added twice, and results are saved after every search.
+Results are saved in `linkedin_job_posts.json` and shown in `linkedin_job_posts.html`, as short messages for a WhatsApp channel. Copy one job, or up to 8 as one message with a heading and a safety note. The same job posted by several people is listed once.
+
+Only posts from the past 24 hours are included. Older ones are removed from both files on the next run.
+
+The title, company, location, experience and salary are picked out automatically and can be wrong. Open **Read the full post** under a job before sharing it.
+
+LinkedIn's results don't include a link to each post, so each one links to the author's recent posts instead. Posts already saved are not added twice, and results are saved after every search.
 
 | Option | What it does |
 | --- | --- |
-| `--period 24h`, `week` or `month` | How recent posts must be. Default: `week`. |
+| `--period 24h`, `week` or `month` | How recent posts must be. Default: `24h`. |
 | `--scrolls 5` | The most times to scroll each search. Raise it if searches stop before reaching their `number`. |
 | `--headless` | Hides the browser window. |
 | `--from-html FILE` | Reads a saved results page instead of opening LinkedIn. |
 
-**If no posts can be read,** LinkedIn's page layout probably differs from what the script expects. The page is saved to `linkedin_search_page.html`; use it to update `POST` and `POST_TEXT` at the top of the script. The post search has been tested on a mock page, not yet on the live site.
+**If no posts can be read,** LinkedIn's page layout probably differs from what the script expects. The page is saved to `linkedin_search_page.html`; use it to update `POST` and `POST_TEXT` at the top of the script. LinkedIn's layout was last checked on 22 December 2026.
 
 ### Changing what counts as a match
 
-The rules are in `post_filter.py`. After changing them, run:
+The rules are in `post_filter.py`, and the message format is in `whatsapp_page.py`. After changing them, run:
 
 ```bash
-python -m unittest test_post_filter
+python -m unittest
 ```
 
 Phone matching covers Indian mobile numbers and international numbers that start with `+`. It does not find Indian landlines.
