@@ -1,0 +1,14 @@
+# LinkedIn login
+cookies.json
+
+# Generated output, which can contain people's contact details
+jobs_output.md
+jobs_output.html
+whatsapp_jobs.html
+linkedin_job_posts.json
+linkedin_job_posts.html
+linkedin_search_page.html
+
+# Python
+__pycache__/
+.venv/

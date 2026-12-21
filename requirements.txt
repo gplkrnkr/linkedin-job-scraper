@@ -1,0 +1,18 @@
+# Python 3.10+
+
+# Scraping
+# Keep this pinned: the scripts fail to import on 10.x, which changed the API.
+linkedin-jobs-scraper==6.0.10
+selenium>=4.46
+requests>=2.31
+ollama>=0.6          # imported by linkedin-jobs-scraper-jobs.py; the Ollama server is not needed
+
+# Reading and writing HTML
+beautifulsoup4>=4.12
+
+# Grouping jobs (jobs-summarizer.py)
+# Also run: python -m spacy download en_core_web_sm
+numpy>=1.26
+scikit-learn>=1.4
+spacy>=3.8,<4
+nltk>=3.9

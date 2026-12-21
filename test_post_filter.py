@@ -1,0 +1,57 @@
+import unittest
+from post_filter import asks_for_message, check_post, find_emails, find_phones
+
+ME = 'https://www.linkedin.com/in/someone'
+
+KEEP = [
+    'We are hiring a Python developer in Kochi! Send your CV to jane.doe@acme.co.in',
+    'My company has openings for QA engineers. Call 98765 43210',
+    'Hiring DevOps engineers. WhatsApp +91-9876543210',
+    "There's an opening in my team at Acme. DM me and I'll refer you.",
+    'My wife\'s company is looking for a teacher in Bengaluru. Message me for details.',
+    'Happy to refer anyone for the data science role at my office. My inbox is always open, feel free to reach out',
+    '𝗪𝗲 𝗮𝗿𝗲 𝗵𝗶𝗿𝗶𝗻𝗴! Drop me a message if interested',
+    'Vacancy for HR executive. Write to hr [at] acme [dot] com',
+    'If you are looking for a new opportunity, we are hiring. Ping me!',
+    "I'm looking for a Java developer for our team, send me a DM",
+    'Hiring freshers, https://wa.me/919876543210',
+    "Hiring! Please don't DM me, mail jobs@acme.com",
+]
+DROP = [
+    'We are hiring! Apply through the link: https://lnkd.in/abc123',
+    'I am actively looking for a new job in Kerala. Contact me at me@x.com',
+    'I have been laid off. Please refer me for any opening, 9876543210',
+    '#OpenToWork Any openings? DM me',
+    'Great time speaking at the conference. DM me for the slides',
+    'We are hiring. Salary 600000 - 1200000, Job ID: 9876543210, apply on the website',
+    'We are hiring. Apply on the website and please do not DM me',
+    'Hiring: see https://www.linkedin.com/jobs/view/9876543210',
+]
+
+
+class PostFilterTest(unittest.TestCase):
+    def test_keeps_wanted_posts(self):
+        for text in KEEP:
+            with self.subTest(text):
+                self.assertIsNone(check_post(text, ME)[1])
+
+    def test_drops_unwanted_posts(self):
+        for text in DROP:
+            with self.subTest(text):
+                self.assertIsNotNone(check_post(text, ME)[1])
+
+    def test_drops_company_and_unknown_authors(self):
+        for url in ('https://www.linkedin.com/company/acme/posts', 'https://www.linkedin.com/school/x/', '', None):
+            self.assertEqual(check_post(KEEP[0], url)[1], 'not posted by an individual')
+
+    def test_contact_details(self):
+        self.assertEqual(find_emails('hr [at] acme [dot] co [dot] in or a.b@c.com.'), ['a.b@c.com', 'hr@acme.co.in'])
+        self.assertEqual(find_phones('+91 98765 43210 / 9876543210'), ['+91 98765 43210'])
+        self.assertEqual(find_phones('Call 080 or +1 (415) 555-0132'), ['+1 (415) 555-0132'])
+        for text in ('2020 2021 2022 2023', '10,00,000 - 15,00,000', '          ', '12/15/2026 10:30', '123456789012345'):
+            self.assertEqual(find_phones(text), [], text)
+        self.assertFalse(asks_for_message('No DMs please, do not message me'))
+
+
+if __name__ == '__main__':
+    unittest.main()
