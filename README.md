@@ -39,12 +39,14 @@ developer,kerala,60
 data science,karnataka,60
 ```
 
-**2. Run the searches.** The file has 102 rows, so start with one keyword or location rather than all of them:
+**2. Run the searches.** The file has 117 rows, so start with one keyword or location rather than all of them:
 
 ```bash
-python linkedin-jobs-scraper-posts.py --only kerala    # rows with this exact keyword or location
+python linkedin-jobs-scraper-posts.py --only "remote india"  # rows with this exact keyword or location
 python linkedin-jobs-scraper-posts.py                  # every row
 ```
+
+Remote searches come first. They skip jobs that never mention remote work, and jobs located outside India.
 
 To try a search that isn't in the file, put it in quotes:
 

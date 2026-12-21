@@ -1,5 +1,5 @@
 import unittest
-from post_filter import asks_for_message, check_post, find_emails, find_phones
+from post_filter import asks_for_message, check_post, find_emails, find_phones, check_remote
 
 ME = 'https://www.linkedin.com/in/someone'
 
@@ -62,6 +62,19 @@ class PostFilterTest(unittest.TestCase):
         for text in ('2020 2021 2022 2023', '10,00,000 - 15,00,000', '          ', '12/15/2026 10:30', '123456789012345'):
             self.assertEqual(find_phones(text), [], text)
         self.assertFalse(asks_for_message('No DMs please, do not message me'))
+
+    def test_remote_jobs_must_suit_india(self):
+        for text, location, reason in (
+            ('Hiring a developer, 100% remote', 'Remote', None),
+            ('Remote role, work from home', 'Remote – India', None),
+            ('Remote role for our US client. Salary 12 LPA', '', None),
+            ('Hiring a developer in our Pune office', 'Pune', 'does not mention remote work'),
+            ('Remote role. #India', 'Remote / Hybrid – USA', 'remote, but not from India'),
+            ('Remote role, W2 only', '', 'remote, but not from India'),
+            ('Remote. Join us and work with great people', '', None),
+        ):
+            with self.subTest(text):
+                self.assertEqual(check_remote(text, location), reason)
 
 
 if __name__ == '__main__':

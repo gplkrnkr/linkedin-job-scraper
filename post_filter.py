@@ -117,3 +117,22 @@ def check_post(text, author_url):
     if not (details['emails'] or details['phones'] or details['message_on_linkedin']):
         return None, 'no email, phone or invitation to message'
     return details, None
+
+
+REMOTE = re.compile(r'\b(?:remote(?:ly)?|work(?:ing)?[ -]from[ -](?:home|anywhere)|wfh)\b', re.I)
+INDIA = re.compile(r'\bindian?\b|\bbharat\b|₹|\blpa\b|\+91', re.I)
+ABROAD = re.compile(
+    r'\b(?:USA?|U\.S\.A?|United States|UK|United Kingdom|Canada|Europe|EU|Australia|Singapore|UAE|Dubai|Philippines|Pakistan|'
+    r'Nigeria|Kenya|South Africa|LATAM|Mexico|Brazil|W2|C2C|H1B)\b')
+
+
+def check_remote(text, location=''):
+    """Return why a job does not suit someone working remotely from India, or None if it does."""
+    text = clean(text)
+    if not REMOTE.search(text):
+        return 'does not mention remote work'
+    # The job's own location decides; without one, use the whole post
+    where = location if ABROAD.search(location) else text
+    if ABROAD.search(where) and not INDIA.search(where):
+        return 'remote, but not from India'
+    return None

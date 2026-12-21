@@ -52,6 +52,10 @@ class WhatsAppPageTest(unittest.TestCase):
         self.assertEqual([name for _, (name, _), _ in groups], ['Referrals', 'Hospitality', 'IT & Data'])
         self.assertEqual(groups[2][2][0]['authors'], ['Asha', 'Ravi'])
 
+    def test_remote_jobs_come_first(self):
+        groups = group_jobs([post('Hiring: Tester'), post('Hiring: Tester', search_location='remote india', emails=['a@b.co'])])
+        self.assertEqual([place for place, _, _ in groups], ['remote india', 'kerala'])
+
     def test_page_escapes_posts(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'page.html'

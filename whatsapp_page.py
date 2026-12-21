@@ -165,7 +165,9 @@ def group_jobs(posts):
     groups = {}
     for job in jobs.values():
         groups.setdefault((job.get('search_location', ''), order.index(job['category'])), []).append(job)
-    return [(place, order[i], groups[place, i]) for place, i in sorted(groups)]
+    # Remote jobs come first because they suit the most people
+    keys = sorted(groups, key=lambda k: (not k[0].lower().startswith('remote'), k))
+    return [(place, order[i], groups[place, i]) for place, i in keys]
 
 
 def write_page(posts, path, now=None):

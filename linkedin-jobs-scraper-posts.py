@@ -24,8 +24,8 @@ from selenium import webdriver
 from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.common.driver_finder import DriverFinder
 
-from post_filter import check_post
-from whatsapp_page import write_page
+from post_filter import check_post, check_remote
+from whatsapp_page import describe, write_page
 
 PROFILE = Path.home() / '.linkedin-jobs-scraper'
 SEARCH_FILE = Path('job_parameters.csv')
@@ -192,6 +192,9 @@ def save_matches(page, number, saved, seen, reasons, now, hours, location=''):
             reasons['older than the chosen period'] += 1
             continue
         details, reason = check_post(post['text'], post['author_url'])
+        if details and location.lower().startswith('remote'):
+            reason = check_remote(post['text'], describe(post)['location'])
+            details = None if reason else details
         if details:
             place = saved.get(post['id'], {}).get('search_location', location)
             saved[post['id']] = {**post, **details, 'search_location': place,
