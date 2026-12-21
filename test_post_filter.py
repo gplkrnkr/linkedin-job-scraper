@@ -44,6 +44,12 @@ class PostFilterTest(unittest.TestCase):
         for url in ('https://www.linkedin.com/company/acme/posts', 'https://www.linkedin.com/school/x/', '', None):
             self.assertEqual(check_post(KEEP[0], url)[1], 'not posted by an individual')
 
+    def test_drops_posts_asking_for_date_of_birth(self):
+        for ask in ('Date of Birth (DOB)', 'DOB', 'D.O.B', 'date of birth', 'birthdate'):
+            text = f'Referral opportunity! We are hiring. Send your name, {ask} and updated resume to x@gmail.com'
+            self.assertEqual(check_post(text, ME)[1], 'asks for a date of birth and resume', ask)
+        self.assertIsNone(check_post('We are hiring. Send your updated resume to x@acme.com', ME)[1])
+
     def test_contact_details(self):
         self.assertEqual(find_emails('hr [at] acme [dot] co [dot] in or a.b@c.com.'), ['a.b@c.com', 'hr@acme.co.in'])
         self.assertEqual(find_phones('+91 98765 43210 / 9876543210'), ['+91 98765 43210'])
